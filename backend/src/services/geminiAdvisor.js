@@ -134,11 +134,14 @@ function buildDeterministicFallbackReport(snapshot, aiStatus, aiNote = null) {
 }
 
 export function getGeminiApiKey() {
-  const raw = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "").trim();
-  if (!raw || raw === "your-gemini-api-key" || raw === "your-google-api-key") {
-    return "";
+  const candidates = [process.env.GEMINI_API_KEY, process.env.GOOGLE_API_KEY];
+  for (const candidate of candidates) {
+    const raw = String(candidate || "").trim();
+    if (raw && raw !== "your-gemini-api-key" && raw !== "your-google-api-key") {
+      return raw;
+    }
   }
-  return raw;
+  return "";
 }
 
 export async function generateGeminiIntelligenceReport(snapshot) {
