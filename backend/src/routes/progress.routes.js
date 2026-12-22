@@ -8,6 +8,7 @@
 
 import { Router } from "express";
 import { query, getClient } from "../db.js";
+import { findCuratedProblemId } from "../data/curatedProblems.js";
 
 const router = Router();
 
@@ -31,6 +32,33 @@ router.get("/", async (req, res, next) => {
   try {
     const userId = await getUserId(req.user.uid);
     if (!userId) return res.json({ solvedIds: [] });
+
+    // Auto-sync any existing logged_submissions that match curated questions
+    try {
+      const loggedResult = await query(
+        `SELECT DISTINCT problem_slug, title, problem_url
+         FROM logged_submissions
+         WHERE user_id = $1`,
+        [userId]
+      );
+      for (const row of loggedResult.rows) {
+        const pId = findCuratedProblemId({
+          problemSlug: row.problem_slug,
+          title: row.title,
+          url: row.problem_url,
+        });
+        if (pId) {
+          await query(
+            `INSERT INTO user_progress (user_id, problem_id)
+             VALUES ($1, $2)
+             ON CONFLICT (user_id, problem_id) DO NOTHING`,
+            [userId, pId]
+          );
+        }
+      }
+    } catch (syncErr) {
+      // Non-fatal if logged_submissions table doesn't exist yet
+    }
 
     const result = await query(
       "SELECT problem_id FROM user_progress WHERE user_id = $1 ORDER BY solved_at",

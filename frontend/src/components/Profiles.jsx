@@ -246,6 +246,14 @@ export default function Profiles() {
     gfg: usernames.gfg || "",
   });
 
+  useEffect(() => {
+    setInputValues({
+      leetcode: usernames.leetcode || "",
+      codeforces: usernames.codeforces || "",
+      gfg: usernames.gfg || "",
+    });
+  }, [usernames.leetcode, usernames.codeforces, usernames.gfg]);
+
   const platforms = [
     { id: "leetcode", name: "LeetCode", color: "#ffa116", icon: "⚡", bgGlow: "rgba(255, 161, 22, 0.1)" },
     { id: "codeforces", name: "Codeforces", color: "#1f8acb", icon: "🏆", bgGlow: "rgba(31, 138, 203, 0.1)" },
@@ -313,7 +321,7 @@ export default function Profiles() {
                   <input
                     type="text"
                     className="profile-input"
-                    placeholder={`Enter ${p.name} username...`}
+                    placeholder={`Enter ${p.name} username or URL...`}
                     value={inputValues[p.id] || ""}
                     onChange={(e) =>
                       setInputValues((prev) => ({
@@ -340,7 +348,7 @@ export default function Profiles() {
                 </div>
               )}
 
-              {error && (
+              {error && !loading && !stat && (
                 <div className="profile-error">
                   <p>⚠️ {error}</p>
                   <button

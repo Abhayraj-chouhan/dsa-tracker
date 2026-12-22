@@ -7,6 +7,21 @@
 
 // ─── Helpers ────────────────────────────────────────────────────────────
 
+export function extractHandle(platform, rawInput) {
+  let s = String(rawInput || "").trim();
+  if (!s) return "";
+
+  // Strip trailing slashes and query/hash params if user pasted a URL
+  if (/^https?:\/\//i.test(s) || s.includes("/")) {
+    s = s.split("?")[0].split("#")[0].replace(/\/+$/, "");
+    const parts = s.split("/").filter(Boolean);
+    if (parts.length > 0) {
+      s = parts[parts.length - 1];
+    }
+  }
+  return s.replace(/^@+/, "").trim();
+}
+
 function parseRawCalendar(rawCal) {
   const calendar = {};
   if (!rawCal) return calendar;
@@ -303,13 +318,13 @@ async function fetchGFG(username) {
       medium = ss.medium?.count || 0;
       hard = ss.hard?.count || 0;
       total = data.info.totalProblemsSolved || (easy + medium + hard);
-      score = data.info.codingScore || 0;
+      score = data.info.codingScore || data.info.total_score || 0;
     } else {
-      easy = (data.Easy || 0) + (data.Basic || 0) + (data.School || 0);
-      medium = data.Medium || 0;
-      hard = data.Hard || 0;
-      total = data.totalProblemsSolved || (easy + medium + hard);
-      score = data.codingScore || 0;
+      easy = Number(data.Easy || 0) + Number(data.Basic || 0) + Number(data.School || 0);
+      medium = Number(data.Medium || 0);
+      hard = Number(data.Hard || 0);
+      total = Number(data.total_problems_solved ?? data.totalProblemsSolved ?? (easy + medium + hard));
+      score = Number(data.total_score ?? data.codingScore ?? data.score ?? 0);
     }
 
     if (total === 0 && easy === 0 && medium === 0 && hard === 0) return null;
@@ -348,7 +363,219 @@ async function fetchGFG(username) {
  * @param {string} username
  * @returns {Promise<object>} Platform-specific stats object
  */
-export async function fetchPlatformStats(platform, username) {
+export async function fetchLeetCodeRecentAc(username, limit = 20) {
+  const cleanUser = extractHandle("leetcode", username);
+  if (!cleanUser) return [];
+
+  const q = `
+    query getRecentAc($username: String!, $limit: Int!) {
+      recentAcSubmissionList(username: $username, limit: $limit) {
+        id
+        title
+        titleSlug
+        timestamp
+      }
+    }
+  `;
+
+  try {
+    const res = await fetch("https://leetcode.com/graphql", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://leetcode.com",
+        Referer: "https://leetcode.com/",
+      },
+      body: JSON.stringify({ query: q, variables: { username: cleanUser, limit } }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    return json?.data?.recentAcSubmissionList || [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchLeetCodeIntelligence(username) {
+  const intelQuery = `
+    query getUserIntelligence($username: String!) {
+      matchedUser(username: $username) {
+        username
+        profile { ranking }
+        submitStats {
+          acSubmissionNum { difficulty count submissions }
+          totalSubmissionNum { difficulty count submissions }
+        }
+        tagProblemCounts {
+          fundamental { tagName tagSlug problemsSolved }
+          intermediate { tagName tagSlug problemsSolved }
+          advanced { tagName tagSlug problemsSolved }
+        }
+      }
+      recentAcSubmissionList(username: $username, limit: 20) {
+        id
+        title
+        titleSlug
+        timestamp
+      }
+    }
+  `;
+
+  const res = await fetch("https://leetcode.com/graphql", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "https://leetcode.com",
+      Referer: "https://leetcode.com/",
+    },
+    body: JSON.stringify({ query: intelQuery, variables: { username } }),
+    signal: AbortSignal.timeout(12000),
+  });
+
+  if (!res.ok) throw new Error("LeetCode GraphQL API error");
+  const json = await res.json();
+  const matched = json?.data?.matchedUser;
+  if (!matched) {
+    throw new Error(`LeetCode user "${username}" not found`);
+  }
+
+  const acList = matched.submitStats?.acSubmissionNum || [];
+  const totalList = matched.submitStats?.totalSubmissionNum || [];
+
+  const getDiffMetrics = (diff) => {
+    const ac = acList.find((x) => x.difficulty === diff) || {};
+    const tot = totalList.find((x) => x.difficulty === diff) || {};
+    const acCount = Number(ac.count) || 0;
+    const acSub = Number(ac.submissions) || 0;
+    const totalSub = Number(tot.submissions) || 0;
+    const acceptanceRate = totalSub > 0 ? Math.round((acSub / totalSub) * 1000) / 10 : null;
+    return { acCount, acSub, totalSub, acceptanceRate };
+  };
+
+  const tpc = matched.tagProblemCounts || {};
+  const tagCounts = [
+    ...(tpc.fundamental || []).map((t) => ({ ...t, level: "fundamental" })),
+    ...(tpc.intermediate || []).map((t) => ({ ...t, level: "intermediate" })),
+    ...(tpc.advanced || []).map((t) => ({ ...t, level: "advanced" })),
+  ];
+
+  const allStats = getDiffMetrics("All");
+  const easyStats = getDiffMetrics("Easy");
+  const mediumStats = getDiffMetrics("Medium");
+  const hardStats = getDiffMetrics("Hard");
+
+  return {
+    username: matched.username || username,
+    ranking: matched.profile?.ranking || 0,
+    total: allStats.acCount,
+    easy: easyStats.acCount,
+    medium: mediumStats.acCount,
+    hard: hardStats.acCount,
+    submissionStats: {
+      all: allStats,
+      easy: easyStats,
+      medium: mediumStats,
+      hard: hardStats,
+    },
+    tagCounts,
+    recentAcList: json?.data?.recentAcSubmissionList || [],
+  };
+}
+
+/**
+ * Fetch full solved problem list (slugs & titles) from GeeksforGeeks public submissions API.
+ */
+export async function fetchGFGSolvedProblems(rawUsername) {
+  const username = extractHandle("gfg", rawUsername);
+  if (!username) return [];
+
+  try {
+    const res = await fetch("https://practiceapi.geeksforgeeks.org/api/v1/user/problems/submissions/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "Mozilla/5.0",
+      },
+      body: JSON.stringify({ handle: username, requestType: "", year: "", month: "" }),
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!res.ok) return [];
+    const data = await res.json();
+    const result = data?.result;
+    if (!result || typeof result !== "object") return [];
+
+    const list = [];
+    for (const [diffKey, items] of Object.entries(result)) {
+      if (!items || typeof items !== "object") continue;
+      let difficulty = "Medium";
+      const d = diffKey.toLowerCase();
+      if (d === "easy" || d === "basic" || d === "school") difficulty = "Easy";
+      else if (d === "hard") difficulty = "Hard";
+
+      for (const item of Object.values(items)) {
+        if (!item?.slug) continue;
+        list.push({
+          slug: String(item.slug).toLowerCase().trim(),
+          title: String(item.pname || item.slug).trim(),
+          difficulty,
+          url: `https://www.geeksforgeeks.org/problems/${item.slug}/`,
+          solvedAt: item.user_subtime || null,
+        });
+      }
+    }
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Fetch all solved Codeforces problems (contestId + index + name) for a handle.
+ */
+export async function fetchCodeforcesSolvedProblems(rawUsername) {
+  const username = extractHandle("codeforces", rawUsername);
+  if (!username) return [];
+
+  try {
+    const res = await fetch(
+      `https://codeforces.com/api/user.status?handle=${encodeURIComponent(username)}&from=1&count=10000`,
+      { signal: AbortSignal.timeout(15000) }
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (data.status !== "OK" || !Array.isArray(data.result)) return [];
+
+    const seen = new Set();
+    const list = [];
+    for (const sub of data.result) {
+      if (sub.verdict !== "OK" || !sub.problem?.contestId || !sub.problem?.index) continue;
+      const key = `cf:${sub.problem.contestId}${String(sub.problem.index).toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const rating = sub.problem.rating || 0;
+      const difficulty = rating > 0 && rating < 1200 ? "Easy" : rating >= 1700 ? "Hard" : "Medium";
+
+      list.push({
+        key,
+        title: String(sub.problem.name || key).trim(),
+        difficulty,
+        url: `https://codeforces.com/problemset/problem/${sub.problem.contestId}/${sub.problem.index}`,
+      });
+    }
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchPlatformStats(platform, rawUsername) {
+  const username = extractHandle(platform, rawUsername);
+  if (!username) {
+    throw new Error(`Invalid ${platform} username`);
+  }
   switch (platform) {
     case "leetcode":
       return await fetchLeetCode(username);

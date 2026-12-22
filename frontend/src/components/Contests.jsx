@@ -77,18 +77,18 @@ export default function Contests() {
           {
             label: "LeetCode Rating",
             data: lcData,
-            borderColor: "#ffa116",
-            backgroundColor: "rgba(255, 161, 22, 0.1)",
+            borderColor: "#f59e0b",
+            backgroundColor: "rgba(245, 158, 11, 0.08)",
             fill: true,
-            tension: 0.3,
+            tension: 0.35,
           },
           {
             label: "Codeforces Rating",
             data: cfData,
-            borderColor: "#1f8acb",
-            backgroundColor: "rgba(31, 138, 203, 0.1)",
+            borderColor: "#38bdf8",
+            backgroundColor: "rgba(56, 189, 248, 0.08)",
             fill: true,
-            tension: 0.3,
+            tension: 0.35,
           },
         ],
       },
@@ -97,16 +97,16 @@ export default function Contests() {
         maintainAspectRatio: false,
         scales: {
           x: {
-            ticks: { color: "#888" },
-            grid: { color: "rgba(255,255,255,0.05)" },
+            ticks: { color: "#64748b", font: { family: "'Inter', sans-serif", size: 11 } },
+            grid: { color: "rgba(255,255,255,0.04)" },
           },
           y: {
-            ticks: { color: "#888" },
-            grid: { color: "rgba(255,255,255,0.05)" },
+            ticks: { color: "#64748b", font: { family: "'Inter', sans-serif", size: 11 } },
+            grid: { color: "rgba(255,255,255,0.04)" },
           },
         },
         plugins: {
-          legend: { labels: { color: "#fff" } },
+          legend: { labels: { color: "#94a3b8", font: { family: "'Inter', sans-serif", size: 12 } } },
         },
       },
     });

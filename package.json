@@ -1,21 +1,20 @@
 {
-  "name": "dsa-tracker",
+  "name": "dsa-tracker-workspace",
   "version": "1.0.0",
   "private": true,
-  "type": "module",
-  "dependencies": {
-    "firebase": "^12.15.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "recharts": "^3.9.2"
-  },
-  "devDependencies": {
-    "@vitejs/plugin-react": "^4.0.0",
-    "vite": "^5.0.0"
-  },
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+    "dev": "npm run dev --prefix frontend",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "dev:backend": "npm run dev --prefix backend",
+    "dev:all": "npx concurrently -n \"FRONTEND,BACKEND\" -c \"cyan,magenta\" \"npm run dev --prefix frontend\" \"npm run dev --prefix backend\"",
+    "build": "npm run build --prefix frontend",
+    "build:frontend": "npm run build --prefix frontend",
+    "start:backend": "npm start --prefix backend",
+    "db:setup": "npm run db:setup --prefix backend",
+    "install:all": "npm install --prefix frontend && npm install --prefix backend"
   }
 }

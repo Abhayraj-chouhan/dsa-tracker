@@ -81,7 +81,7 @@ export default function ProblemList() {
   const toggleTopic = (topic) => {
     setExpandedTopics((prev) => ({
       ...prev,
-      [topic]: prev[topic] !== undefined ? !prev[topic] : false,
+      [topic]: !prev[topic],
     }));
   };
 
@@ -162,13 +162,12 @@ export default function ProblemList() {
         className="problems-accordion-container"
         style={{ display: "flex", flexDirection: "column", gap: "8px" }}
       >
-        {groupedQuestions.map(([topic, qs], index) => {
+        {groupedQuestions.map(([topic, qs]) => {
           const solvedCount = qs.filter((q) => solved.has(q.id)).length;
           const totalCount = qs.length;
-          const isExpanded =
-            expandedTopics[topic] !== undefined
-              ? expandedTopics[topic]
-              : index === 0;
+          const isExpanded = Boolean(expandedTopics[topic]);
+
+          const pct = totalCount > 0 ? Math.round((solvedCount / totalCount) * 100) : 0;
 
           return (
             <div
@@ -180,34 +179,25 @@ export default function ProblemList() {
                 data-topic={topic}
                 onClick={() => toggleTopic(topic)}
               >
-                <div className="topic-accordion-title">
-                  <span className="accordion-chevron">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <div className="ta-progress-track">
+                  <div className="ta-progress" style={{ width: `${pct}%` }} />
+                </div>
+                <div className="ta-header-content">
+                  <div className="ta-left">
+                    <span className="ta-topic-name">{topic}</span>
+                    <span
+                      className={`ta-stats ${
+                        solvedCount === totalCount && totalCount > 0 ? "completed" : ""
+                      }`}
+                    >
+                      {solvedCount} / {totalCount}
+                    </span>
+                  </div>
+                  <span className={`ta-chevron ${isExpanded ? "rotated" : ""}`}>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                       <polyline points="9 18 15 12 9 6" />
                     </svg>
                   </span>
-                  <span className="topic-name">{topic}</span>
-                </div>
-                <div className="topic-accordion-meta">
-                  <span
-                    className={`topic-progress-badge ${
-                      solvedCount === totalCount && totalCount > 0
-                        ? "completed"
-                        : ""
-                    }`}
-                  >
-                    {solvedCount}/{totalCount}
-                  </span>
-                  <div className="topic-mini-progress">
-                    <div
-                      className="topic-mini-fill"
-                      style={{
-                        width: `${Math.round(
-                          (solvedCount / totalCount) * 100
-                        )}%`,
-                      }}
-                    ></div>
-                  </div>
                 </div>
               </div>
 

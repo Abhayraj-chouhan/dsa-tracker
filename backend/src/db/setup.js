@@ -98,6 +98,74 @@ async function createTables() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_platform_stats_cache_user_id ON platform_stats_cache(user_id);
+
+    -- Extension: Logged Submissions from LeetCode, Codeforces, GFG
+    CREATE TABLE IF NOT EXISTS logged_submissions (
+      id                  SERIAL PRIMARY KEY,
+      user_id             INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      platform            VARCHAR(50) NOT NULL,
+      problem_slug        VARCHAR(255) NOT NULL,
+      title               VARCHAR(255),
+      difficulty          VARCHAR(50),
+      tags                JSONB DEFAULT '[]'::jsonb,
+      runtime_ms          NUMERIC,
+      runtime_percentile  NUMERIC,
+      memory_mb           NUMERIC,
+      memory_percentile   NUMERIC,
+      submission_time     TIMESTAMPTZ DEFAULT NOW(),
+      problem_url         TEXT,
+      raw_payload         JSONB DEFAULT '{}'::jsonb,
+      created_at          TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_logged_submissions_user_id ON logged_submissions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_logged_submissions_slug ON logged_submissions(user_id, platform, problem_slug);
+
+    -- External sheet solved progress (by canonical problem_key)
+    CREATE TABLE IF NOT EXISTS sheet_progress (
+      id           SERIAL PRIMARY KEY,
+      user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      problem_key  VARCHAR(255) NOT NULL,
+      title        VARCHAR(255),
+      platform     VARCHAR(32),
+      difficulty   VARCHAR(32),
+      topic        VARCHAR(255),
+      problem_url  TEXT,
+      solved_at    TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(user_id, problem_key)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sheet_progress_user_id ON sheet_progress(user_id);
+
+    -- User-imported custom / external platform sheets
+    CREATE TABLE IF NOT EXISTS custom_sheets (
+      id             SERIAL PRIMARY KEY,
+      user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      sheet_id       VARCHAR(128) NOT NULL,
+      name           VARCHAR(255) NOT NULL,
+      provider       VARCHAR(100) NOT NULL DEFAULT 'Custom',
+      description    TEXT,
+      source_url     TEXT,
+      color          VARCHAR(32) DEFAULT '#38BDF8',
+      problems_json  JSONB NOT NULL DEFAULT '[]'::jsonb,
+      created_at     TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE(user_id, sheet_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_custom_sheets_user_id ON custom_sheets(user_id);
+
+    -- AI DSA Intelligence snapshots & Gemini recommendations
+    CREATE TABLE IF NOT EXISTS ai_intelligence_reports (
+      id              SERIAL PRIMARY KEY,
+      user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      snapshot_json   JSONB NOT NULL DEFAULT '{}'::jsonb,
+      ai_report_json  JSONB NOT NULL DEFAULT '{}'::jsonb,
+      ai_powered      BOOLEAN NOT NULL DEFAULT false,
+      ai_model        VARCHAR(64),
+      created_at      TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ai_intelligence_user_id ON ai_intelligence_reports(user_id);
   `;
 
   try {

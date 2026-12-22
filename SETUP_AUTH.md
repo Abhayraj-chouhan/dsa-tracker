@@ -25,7 +25,7 @@ This guide will walk you through setting up Firebase Authentication with GitHub 
 3. (Optional) Check the box for Firebase Hosting if you want to deploy later.
 4. Click **Register app**.
 5. You will see your Firebase SDK configuration. You only need the values for **ApiKey**, **AuthDomain**, and **ProjectId**.
-6. Create a `.env` file in the root directory of your project (copy from `.env.example`) and fill in those three values:
+6. Create a `.env` file in the `frontend/` directory (copy from `frontend/.env.example`) and fill in those three values:
    ```env
    VITE_FIREBASE_API_KEY=your-api-key-from-firebase
    VITE_FIREBASE_AUTH_DOMAIN=your-project-id.firebaseapp.com

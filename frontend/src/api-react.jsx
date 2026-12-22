@@ -5,18 +5,31 @@
 
 import { apiGet, apiPost, apiDelete } from "./apiClient.jsx";
 
-const STORAGE_KEY = "dsa-tracker-platform-usernames";
+const STORAGE_KEY_PREFIX = "dsa-tracker-platform-usernames";
 
-export function loadSavedUsernames() {
+export function extractHandle(platform, rawInput) {
+  let s = String(rawInput || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s) || s.includes("/")) {
+    s = s.split("?")[0].split("#")[0].replace(/\/+$/, "");
+    const parts = s.split("/").filter(Boolean);
+    if (parts.length > 0) s = parts[parts.length - 1];
+  }
+  return s.replace(/^@+/, "").trim();
+}
+
+export function loadSavedUsernames(uid) {
+  if (!uid) return {};
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+    return JSON.parse(localStorage.getItem(`${STORAGE_KEY_PREFIX}-${uid}`)) || {};
   } catch {
     return {};
   }
 }
 
-export function saveSavedUsernames(usernames) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(usernames));
+export function saveSavedUsernames(usernames, uid) {
+  if (!uid) return;
+  localStorage.setItem(`${STORAGE_KEY_PREFIX}-${uid}`, JSON.stringify(usernames));
 }
 
 // Seeded random number generator
@@ -399,13 +412,13 @@ async function fetchGFGFallback(username) {
       medium = ss.medium?.count || 0;
       hard = ss.hard?.count || 0;
       total = info.totalProblemsSolved || (easy + medium + hard);
-      score = info.codingScore || 0;
+      score = info.codingScore || info.total_score || 0;
     } else {
-      easy = (data.Easy || 0) + (data.Basic || 0) + (data.School || 0);
-      medium = data.Medium || 0;
-      hard = data.Hard || 0;
-      total = data.totalProblemsSolved || (easy + medium + hard);
-      score = data.codingScore || 0;
+      easy = Number(data.Easy || 0) + Number(data.Basic || 0) + Number(data.School || 0);
+      medium = Number(data.Medium || 0);
+      hard = Number(data.Hard || 0);
+      total = Number(data.total_problems_solved ?? data.totalProblemsSolved ?? (easy + medium + hard));
+      score = Number(data.total_score ?? data.codingScore ?? data.score ?? 0);
     }
 
     if (total === 0 && easy === 0 && medium === 0 && hard === 0) return null;
@@ -453,8 +466,9 @@ async function fetchGFGFallback(username) {
 
 // ─── Main API functions ─────────────────────────────────────────────────
 
-export async function fetchStats(platform, username, setPlatformStats, setPlatformLoading, setPlatformErrors) {
-  if (!username.trim()) return;
+export async function fetchStats(platform, rawUsername, setPlatformStats, setPlatformLoading, setPlatformErrors) {
+  const username = extractHandle(platform, rawUsername);
+  if (!username) return;
   setPlatformLoading((prev) => ({ ...prev, [platform]: true }));
   setPlatformErrors((prev) => ({ ...prev, [platform]: null }));
 
@@ -462,14 +476,15 @@ export async function fetchStats(platform, username, setPlatformStats, setPlatfo
     let result;
 
     try {
-      result = await fetchStatsViaBackend(platform, username.trim());
+      result = await fetchStatsViaBackend(platform, username);
     } catch {
-      if (platform === "leetcode") result = await fetchLeetCodeFallback(username.trim());
-      else if (platform === "codeforces") result = await fetchCodeforcesFallback(username.trim());
-      else if (platform === "gfg") result = await fetchGFGFallback(username.trim());
+      if (platform === "leetcode") result = await fetchLeetCodeFallback(username);
+      else if (platform === "codeforces") result = await fetchCodeforcesFallback(username);
+      else if (platform === "gfg") result = await fetchGFGFallback(username);
     }
 
     setPlatformStats((prev) => ({ ...prev, [platform]: result }));
+    setPlatformErrors((prev) => ({ ...prev, [platform]: null }));
     setPlatformLoading((prev) => ({ ...prev, [platform]: false }));
   } catch (err) {
     setPlatformErrors((prev) => ({ ...prev, [platform]: err.message }));
@@ -478,11 +493,16 @@ export async function fetchStats(platform, username, setPlatformStats, setPlatfo
   }
 }
 
-export async function connectPlatform(platform, username, setUsernames, setPlatformStats, setPlatformLoading, setPlatformErrors) {
-  const trimmed = username.trim();
+export async function connectPlatform(platform, username, setUsernames, setPlatformStats, setPlatformLoading, setPlatformErrors, uid) {
+  const trimmed = extractHandle(platform, username);
+  if (!trimmed) return;
+
+  setPlatformLoading((prev) => ({ ...prev, [platform]: true }));
+  setPlatformErrors((prev) => ({ ...prev, [platform]: null }));
+
   setUsernames((prev) => {
     const updated = { ...prev, [platform]: trimmed };
-    saveSavedUsernames(updated);
+    saveSavedUsernames(updated, uid);
     return updated;
   });
 
@@ -490,11 +510,13 @@ export async function connectPlatform(platform, username, setUsernames, setPlatf
     const data = await apiPost("/platforms/connect", { platform, username: trimmed });
     if (data.stats) {
       setPlatformStats((prev) => ({ ...prev, [platform]: data.stats }));
+      setPlatformErrors((prev) => ({ ...prev, [platform]: null }));
       setPlatformLoading((prev) => ({ ...prev, [platform]: false }));
       return;
     }
     if (data.error) {
       setPlatformErrors((prev) => ({ ...prev, [platform]: data.error }));
+      setPlatformStats((prev) => ({ ...prev, [platform]: null }));
       setPlatformLoading((prev) => ({ ...prev, [platform]: false }));
       return;
     }
@@ -505,11 +527,11 @@ export async function connectPlatform(platform, username, setUsernames, setPlatf
   await fetchStats(platform, trimmed, setPlatformStats, setPlatformLoading, setPlatformErrors);
 }
 
-export function disconnectPlatform(platform, setUsernames, setPlatformStats, setPlatformErrors) {
+export function disconnectPlatform(platform, setUsernames, setPlatformStats, setPlatformErrors, uid) {
   setUsernames((prev) => {
     const updated = { ...prev };
     delete updated[platform];
-    saveSavedUsernames(updated);
+    saveSavedUsernames(updated, uid);
     return updated;
   });
 

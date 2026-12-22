@@ -21,19 +21,33 @@ import authRoutes from "./routes/auth.routes.js";
 import progressRoutes from "./routes/progress.routes.js";
 import platformsRoutes from "./routes/platforms.routes.js";
 import proxyRoutes from "./routes/proxy.routes.js";
+import submissionsRoutes from "./routes/submissions.routes.js";
+import sheetsRoutes from "./routes/sheets.routes.js";
+import intelligenceRoutes from "./routes/intelligence.routes.js";
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 
 // ─── Middleware ─────────────────────────────────────────────────────────
 
-app.use(helmet());
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: "cross-origin" },
+}));
+
+// Allow frontend origins
 app.use(cors({
-  origin: ["http://localhost:5173", "http://localhost:3000"],
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    if (origin.includes("localhost")) {
+      return callback(null, true);
+    }
+    // Allow any other origin during development
+    return callback(null, true);
+  },
   credentials: true,
 }));
 app.use(morgan("dev"));
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "2mb" }));
 
 // ─── Health Check (no auth required) ────────────────────────────────────
 
@@ -50,6 +64,9 @@ app.use("/api/proxy", proxyRoutes);
 app.use("/api/auth", requireAuth, authRoutes);
 app.use("/api/progress", requireAuth, progressRoutes);
 app.use("/api/platforms", requireAuth, platformsRoutes);
+app.use("/api/submissions", requireAuth, submissionsRoutes);
+app.use("/api/sheets", requireAuth, sheetsRoutes);
+app.use("/api/intelligence", requireAuth, intelligenceRoutes);
 
 // ─── Global Error Handler ───────────────────────────────────────────────
 

@@ -8,7 +8,7 @@
 
 import { Router } from "express";
 import { query } from "../db.js";
-import { fetchPlatformStats } from "../services/platformFetcher.js";
+import { fetchPlatformStats, extractHandle } from "../services/platformFetcher.js";
 
 const router = Router();
 
@@ -22,6 +22,21 @@ async function getUserId(firebaseUid) {
   );
   if (result.rows.length === 0) return null;
   return result.rows[0].id;
+}
+
+async function getOrCreateUserId(firebaseUser) {
+  const { uid, email, name, picture } = firebaseUser;
+  const existing = await query("SELECT id FROM users WHERE firebase_uid = $1", [uid]);
+  if (existing.rows.length > 0) return existing.rows[0].id;
+
+  const inserted = await query(
+    `INSERT INTO users (firebase_uid, display_name, email, photo_url)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (firebase_uid) DO UPDATE SET updated_at = NOW()
+     RETURNING id`,
+    [uid, name || email?.split("@")[0] || "User", email, picture]
+  );
+  return inserted.rows[0].id;
 }
 
 /**
@@ -67,8 +82,12 @@ router.post("/connect", async (req, res, next) => {
       return res.status(400).json({ error: `Invalid platform. Must be one of: ${validPlatforms.join(", ")}` });
     }
 
-    const userId = await getUserId(req.user.uid);
-    if (!userId) return res.status(404).json({ error: "User not found" });
+    const cleanUsername = extractHandle(platform, username);
+    if (!cleanUsername) {
+      return res.status(400).json({ error: "Please enter a valid username or profile URL" });
+    }
+
+    const userId = await getOrCreateUserId(req.user);
 
     // Upsert the platform connection
     await query(
@@ -76,14 +95,14 @@ router.post("/connect", async (req, res, next) => {
        VALUES ($1, $2, $3)
        ON CONFLICT (user_id, platform)
        DO UPDATE SET username = EXCLUDED.username, linked_at = NOW()`,
-      [userId, platform, username.trim()]
+      [userId, platform, cleanUsername]
     );
 
     // Fetch fresh stats from the platform
     let stats = null;
     let error = null;
     try {
-      stats = await fetchPlatformStats(platform, username.trim());
+      stats = await fetchPlatformStats(platform, cleanUsername);
 
       // Cache the stats
       await query(
@@ -97,7 +116,7 @@ router.post("/connect", async (req, res, next) => {
       error = err.message;
     }
 
-    res.json({ platform, username: username.trim(), stats, error });
+    res.json({ platform, username: cleanUsername, stats, error });
   } catch (err) {
     next(err);
   }
@@ -110,8 +129,7 @@ router.post("/connect", async (req, res, next) => {
 router.delete("/:platform", async (req, res, next) => {
   try {
     const { platform } = req.params;
-    const userId = await getUserId(req.user.uid);
-    if (!userId) return res.status(404).json({ error: "User not found" });
+    const userId = await getOrCreateUserId(req.user);
 
     await query(
       "DELETE FROM platform_connections WHERE user_id = $1 AND platform = $2",
@@ -135,8 +153,7 @@ router.delete("/:platform", async (req, res, next) => {
 router.get("/:platform/stats", async (req, res, next) => {
   try {
     const { platform } = req.params;
-    const userId = await getUserId(req.user.uid);
-    if (!userId) return res.status(404).json({ error: "User not found" });
+    const userId = await getOrCreateUserId(req.user);
 
     // Get the username for this platform
     const connResult = await query(
@@ -159,8 +176,10 @@ router.get("/:platform/stats", async (req, res, next) => {
     if (cacheResult.rows.length > 0) {
       const { stats_json, fetched_at } = cacheResult.rows[0];
       const age = Date.now() - new Date(fetched_at).getTime();
+      const missingGfgScore =
+        platform === "gfg" && stats_json?.total > 0 && !stats_json?.score;
 
-      if (age < CACHE_TTL_MS) {
+      if (age < CACHE_TTL_MS && !missingGfgScore) {
         return res.json({ stats: stats_json, cached: true, fetchedAt: fetched_at });
       }
     }
